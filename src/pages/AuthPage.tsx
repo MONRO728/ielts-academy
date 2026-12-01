@@ -133,7 +133,7 @@ export const AuthPage: React.FC<AuthPagesProps> = ({ mode, onNavigate }) => {
                   <input
                     type="text"
                     required
-                    placeholder="Masalan: Sardor Aliyev"
+                    placeholder="Masalan: Islomjonov Foziljon"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600 text-sm"
