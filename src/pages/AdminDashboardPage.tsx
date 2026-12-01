@@ -41,8 +41,9 @@ interface AdminDashboardPageProps {
 }
 
 export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNavigate }) => {
-  const { currentUser } = useAuth();
+  const { currentUser, sendPasswordResetEmail } = useAuth();
   const [activeTab, setActiveTab] = useState<'students' | 'certificates' | 'overview' | 'content'>('students');
+  const [resetSentEmail, setResetSentEmail] = useState<string | null>(null);
   const [selectedModuleId, setSelectedModuleId] = useState<number>(1);
   const [saveNotice, setSaveNotice] = useState(false);
 
@@ -412,17 +413,35 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
                         </div>
                       </div>
 
-                      <div className="w-full md:w-44 shrink-0">
-                        <div className="flex justify-between text-[11px] font-bold text-slate-700 mb-1">
-                          <span>Umumiy progress</span>
-                          <span>{st.coursePercentage}%</span>
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-3 shrink-0">
+                        <div className="w-full md:w-40">
+                          <div className="flex justify-between text-[11px] font-bold text-slate-700 mb-1">
+                            <span>Umumiy progress</span>
+                            <span>{st.coursePercentage}%</span>
+                          </div>
+                          <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${finishedAll ? 'bg-emerald-500' : 'bg-primary-600'}`}
+                              style={{ width: `${st.coursePercentage}%` }}
+                            />
+                          </div>
                         </div>
-                        <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
-                          <div
-                            className={`h-full rounded-full ${finishedAll ? 'bg-emerald-500' : 'bg-primary-600'}`}
-                            style={{ width: `${st.coursePercentage}%` }}
-                          />
-                        </div>
+
+                        {st.email && (
+                          <button
+                            onClick={async () => {
+                              const res = await sendPasswordResetEmail(st.email);
+                              if (res.success) {
+                                setResetSentEmail(st.email);
+                                setTimeout(() => setResetSentEmail(null), 3500);
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[11px] font-semibold shrink-0 transition-colors"
+                            title="Foydalanuvchi emailiga parolni tiklash havolasini yuborish"
+                          >
+                            {resetSentEmail === st.email ? "Havola yuborildi ✓" : "Parolni tiklash"}
+                          </button>
+                        )}
                       </div>
                     </div>
 

@@ -6,9 +6,12 @@ interface AuthContextType {
   currentUser: User | null;
   loading: boolean;
   isLiveSupabase: boolean;
+  isPasswordRecovery: boolean;
   signInWithGoogle: () => Promise<{ error?: string }>;
   registerWithEmail: (fullName: string, email: string, password?: string) => Promise<{ success: boolean; message?: string }>;
   loginWithEmail: (email: string, password?: string) => Promise<{ success: boolean; message?: string }>;
+  sendPasswordResetEmail: (email: string) => Promise<{ success: boolean; message?: string }>;
+  updatePassword: (newPassword: string) => Promise<{ success: boolean; message?: string }>;
   logout: () => Promise<void>;
   updateProfileName: (fullName: string) => Promise<boolean>;
 }
@@ -21,6 +24,7 @@ const LOCAL_STORAGE_SESSION = 'ielts_platform_current_user';
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
 
   // Initialize and listen to auth state changes
   useEffect(() => {
@@ -35,7 +39,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
 
       // 2. Listen to real-time auth changes
-      const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+        if (event === 'PASSWORD_RECOVERY') {
+          setIsPasswordRecovery(true);
+        }
         if (session?.user) {
           syncSupabaseProfile(session.user);
         } else {
@@ -220,6 +227,47 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const sendPasswordResetEmail = async (email: string) => {
+    const trimmedEmail = email.trim().toLowerCase();
+    if (!trimmedEmail) {
+      return { success: false, message: "Email manzilingizni kiriting." };
+    }
+
+    if (!isSupabaseConfigured) {
+      return { success: false, message: "Parolni tiklash uchun Supabase ulanishi talab qilinadi." };
+    }
+
+    const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
+      redirectTo: window.location.origin + '/reset-password',
+    });
+
+    if (error) {
+      return { success: false, message: error.message };
+    }
+    return {
+      success: true,
+      message: "Parolni tiklash havolasi elektron pochtangizga yuborildi. Iltimos, Gmail pochta qutingizni (va Spam bo'limini) tekshiring.",
+    };
+  };
+
+  const updatePassword = async (newPassword: string) => {
+    if (!newPassword || newPassword.length < 6) {
+      return { success: false, message: "Yangi parol kamida 6 ta belgidan iborat bo'lishi kerak." };
+    }
+
+    if (!isSupabaseConfigured) {
+      return { success: false, message: "Supabase ulanmagan." };
+    }
+
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) {
+      return { success: false, message: error.message };
+    }
+
+    setIsPasswordRecovery(false);
+    return { success: true, message: "Parolingiz muvaffaqiyatli yangilandi!" };
+  };
+
   const logout = async () => {
     if (isSupabaseConfigured) {
       await supabase.auth.signOut();
@@ -256,9 +304,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         currentUser,
         loading,
         isLiveSupabase: isSupabaseConfigured,
+        isPasswordRecovery,
         signInWithGoogle,
         registerWithEmail,
         loginWithEmail,
+        sendPasswordResetEmail,
+        updatePassword,
         logout,
         updateProfileName
       }}

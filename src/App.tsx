@@ -23,7 +23,7 @@ interface NavigationState {
 }
 
 const MainApp: React.FC = () => {
-  const { currentUser, loading } = useAuth();
+  const { currentUser, loading, isPasswordRecovery } = useAuth();
   const [navState, setNavState] = useState<NavigationState>(() => {
     // Check URL parameters (e.g. /verify/IELTS-CERT-123456)
     const path = window.location.pathname;
@@ -32,18 +32,28 @@ const MainApp: React.FC = () => {
       const certId = parts[2] || '';
       return { page: 'verify-cert', params: { certId } };
     }
+    if (path.startsWith('/reset-password')) {
+      return { page: 'reset-password' };
+    }
     if (path.startsWith('/dashboard')) {
       return { page: 'dashboard' };
     }
     return { page: currentUser ? 'dashboard' : 'landing' };
   });
 
+  // Switch to reset-password screen when Supabase fires PASSWORD_RECOVERY
+  useEffect(() => {
+    if (isPasswordRecovery) {
+      setNavState({ page: 'reset-password' });
+    }
+  }, [isPasswordRecovery]);
+
   // After Google OAuth redirect or login completes, move from landing/login/register to dashboard
   useEffect(() => {
-    if (!loading && currentUser && (navState.page === 'landing' || navState.page === 'login' || navState.page === 'register')) {
+    if (!loading && currentUser && !isPasswordRecovery && (navState.page === 'landing' || navState.page === 'login' || navState.page === 'register')) {
       setNavState({ page: 'dashboard' });
     }
-  }, [currentUser, loading, navState.page]);
+  }, [currentUser, loading, isPasswordRecovery, navState.page]);
 
   const handleNavigate = (page: string, params?: any) => {
     setNavState({ page, params });
@@ -69,6 +79,10 @@ const MainApp: React.FC = () => {
         return <AuthPage mode="login" onNavigate={handleNavigate} />;
       case 'register':
         return <AuthPage mode="register" onNavigate={handleNavigate} />;
+      case 'forgot-password':
+        return <AuthPage mode="forgot" onNavigate={handleNavigate} />;
+      case 'reset-password':
+        return <AuthPage mode="reset" onNavigate={handleNavigate} />;
       case 'dashboard':
         return currentUser ? (
           <DashboardPage onNavigate={handleNavigate} />

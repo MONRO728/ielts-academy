@@ -1,18 +1,20 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Mail, Lock, User as UserIcon, AlertCircle, ArrowRight, ShieldCheck } from 'lucide-react';
+import { Mail, Lock, User as UserIcon, AlertCircle, ArrowRight, CheckCircle2, KeyRound } from 'lucide-react';
 
 interface AuthPagesProps {
-  mode: 'login' | 'register';
+  mode: 'login' | 'register' | 'forgot' | 'reset';
   onNavigate: (page: string) => void;
 }
 
 export const AuthPage: React.FC<AuthPagesProps> = ({ mode, onNavigate }) => {
-  const { registerWithEmail, loginWithEmail, signInWithGoogle, isLiveSupabase } = useAuth();
+  const { registerWithEmail, loginWithEmail, signInWithGoogle, sendPasswordResetEmail, updatePassword } = useAuth();
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const handleGoogleSignIn = async () => {
@@ -29,7 +31,41 @@ export const AuthPage: React.FC<AuthPagesProps> = ({ mode, onNavigate }) => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setSuccessMsg(null);
     setLoading(true);
+
+    if (mode === 'forgot') {
+      const res = await sendPasswordResetEmail(email);
+      setLoading(false);
+      if (res.success) {
+        setSuccessMsg(res.message || "Parolni tiklash havolasi emailingizga yuborildi.");
+      } else {
+        setError(res.message || "Xatolik yuz berdi.");
+      }
+      return;
+    }
+
+    if (mode === 'reset') {
+      if (password.length < 6) {
+        setError("Yangi parol kamida 6 ta belgidan iborat bo'lishi kerak.");
+        setLoading(false);
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError("Parollar bir-biriga mos kelmadi.");
+        setLoading(false);
+        return;
+      }
+      const res = await updatePassword(password);
+      setLoading(false);
+      if (res.success) {
+        setSuccessMsg(res.message || "Parolingiz muvaffaqiyatli yangilandi!");
+        setTimeout(() => onNavigate('dashboard'), 1500);
+      } else {
+        setError(res.message || "Parolni yangilashda xatolik yuz berdi.");
+      }
+      return;
+    }
 
     if (mode === 'register') {
       if (!fullName.trim()) {
@@ -71,12 +107,22 @@ export const AuthPage: React.FC<AuthPagesProps> = ({ mode, onNavigate }) => {
         <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xl p-8 space-y-6">
           <div className="text-center space-y-2">
             <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-              {mode === 'register' ? "IELTS Academy'da Hisob Ochish" : "Tizimga Kirish"}
+              {mode === 'register'
+                ? "IELTS Academy'da Hisob Ochish"
+                : mode === 'forgot'
+                  ? "Parolni Tiklash"
+                  : mode === 'reset'
+                    ? "Yangi Parol O'rnatish"
+                    : "Tizimga Kirish"}
             </h2>
             <p className="text-xs sm:text-sm text-slate-500">
-              {mode === 'register' 
-                ? "Google yoki emailingiz orqali ro'yxatdan o'ting" 
-                : "Google yoki ro'yxatdan o'tgan pochta orqali kiring"}
+              {mode === 'register'
+                ? "Google yoki emailingiz orqali ro'yxatdan o'ting"
+                : mode === 'forgot'
+                  ? "Elektron pochtangizni kiriting — parolni tiklash havolasini yuboramiz"
+                  : mode === 'reset'
+                    ? "Hisobingiz uchun yangi xavfsiz parol kiriting"
+                    : "Google yoki ro'yxatdan o'tgan pochta orqali kiring"}
             </p>
           </div>
 
@@ -87,7 +133,15 @@ export const AuthPage: React.FC<AuthPagesProps> = ({ mode, onNavigate }) => {
             </div>
           )}
 
-          {/* Real Google OAuth Login Button */}
+          {successMsg && (
+            <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs rounded-xl p-3.5 flex items-center gap-2.5">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{successMsg}</span>
+            </div>
+          )}
+
+          {/* Real Google OAuth Login Button (only for login/register) */}
+          {(mode === 'login' || mode === 'register') && (
           <div className="space-y-3">
             <button
               onClick={handleGoogleSignIn}
@@ -121,6 +175,7 @@ export const AuthPage: React.FC<AuthPagesProps> = ({ mode, onNavigate }) => {
               <div className="flex-grow border-t border-slate-200"></div>
             </div>
           </div>
+          )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode === 'register' && (
@@ -142,59 +197,98 @@ export const AuthPage: React.FC<AuthPagesProps> = ({ mode, onNavigate }) => {
               </div>
             )}
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Elektron pochta (Gmail)
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="email"
-                  required
-                  placeholder="nomingiz@gmail.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600 text-sm"
-                />
+            {mode !== 'reset' && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Elektron pochta (Gmail)
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="email"
+                    required
+                    placeholder="nomingiz@gmail.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600 text-sm"
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Parol
-              </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  placeholder="Kamida 6 ta belgi"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600 text-sm"
-                />
+            {mode !== 'forgot' && (
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    {mode === 'reset' ? "Yangi parol" : "Parol"}
+                  </label>
+                  {mode === 'login' && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('forgot-password')}
+                      className="text-xs font-semibold text-primary-600 hover:underline"
+                    >
+                      Parolni unutdingizmi?
+                    </button>
+                  )}
+                </div>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    placeholder="Kamida 6 ta belgi"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600 text-sm"
+                  />
+                </div>
               </div>
-            </div>
+            )}
+
+            {mode === 'reset' && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Yangi parolni tasdiqlang
+                </label>
+                <div className="relative">
+                  <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    placeholder="Parolni qayta kiriting"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-600 text-sm"
+                  />
+                </div>
+              </div>
+            )}
 
             <button
               type="submit"
               disabled={loading}
               className="w-full py-3 bg-primary-600 hover:bg-primary-700 text-white font-semibold rounded-xl shadow-md shadow-primary-600/20 transition-all flex items-center justify-center gap-2 text-sm mt-2 disabled:opacity-50"
             >
-              {loading 
-                ? "Bajarilmoqda..." 
-                : mode === 'register' 
-                  ? "Hisob Yaratish va Boshlash" 
-                  : "Tizimga Kirish"}
+              {loading
+                ? "Bajarilmoqda..."
+                : mode === 'register'
+                  ? "Hisob Yaratish va Boshlash"
+                  : mode === 'forgot'
+                    ? "Tiklash Havolasini Yuborish"
+                    : mode === 'reset'
+                      ? "Yangi Parolni Saqlash"
+                      : "Tizimga Kirish"}
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
 
           <div className="pt-4 border-t border-slate-100 text-center text-xs text-slate-600">
-            {mode === 'register' ? (
+            {mode === 'register' || mode === 'forgot' ? (
               <p>
-                Oldin ro'yxatdan o'tganmisiz?{' '}
+                {mode === 'forgot' ? "Parolingiz esingizga tushdimi? " : "Oldin ro'yxatdan o'tganmisiz? "}
                 <button
                   onClick={() => onNavigate('login')}
                   className="text-primary-600 font-bold hover:underline"
@@ -202,7 +296,7 @@ export const AuthPage: React.FC<AuthPagesProps> = ({ mode, onNavigate }) => {
                   Tizimga kiring
                 </button>
               </p>
-            ) : (
+            ) : mode === 'login' ? (
               <p>
                 Hisobingiz yo'qmi?{' '}
                 <button
@@ -212,7 +306,7 @@ export const AuthPage: React.FC<AuthPagesProps> = ({ mode, onNavigate }) => {
                   Ro'yxatdan o'ting
                 </button>
               </p>
-            )}
+            ) : null}
           </div>
         </div>
       </div>
