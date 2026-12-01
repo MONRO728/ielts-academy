@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { modulesData, extractYoutubeId } from '../data/courseData';
 import { useCourse } from '../context/CourseContext';
+import { useAuth } from '../context/AuthContext';
 import { WritingEssayNote } from '../components/WritingEssayNote';
+import { StrictYoutubePlayer } from '../components/StrictYoutubePlayer';
 import { 
   PlayCircle, 
   CheckCircle, 
@@ -23,7 +25,12 @@ interface ModuleLearnPageProps {
 
 export const ModuleLearnPage: React.FC<ModuleLearnPageProps> = ({ moduleId, onNavigate }) => {
   const currentModule = modulesData.find(m => m.id === moduleId) || modulesData[0];
+  const { currentUser } = useAuth();
   const { markLessonComplete, isLessonCompleted, isModuleEligibleForTest, progress } = useCourse();
+
+  const isExemptFromStrictVideo =
+    currentUser?.role === 'admin' ||
+    currentUser?.email?.toLowerCase() === 'noraliyevmj7@gmail.com';
 
   const [activeLessonIndex, setActiveLessonIndex] = useState(0);
 
@@ -91,48 +98,55 @@ export const ModuleLearnPage: React.FC<ModuleLearnPageProps> = ({ moduleId, onNa
         {/* Left Side: Video & Lecture Text (Col 8) */}
         <div className="lg:col-span-8 space-y-6">
           {/* Video Player Box */}
-          <div className="bg-black rounded-2xl overflow-hidden shadow-xl aspect-video relative group">
-            {youtubeVideoId ? (
-              <iframe
-                className="w-full h-full border-0"
-                src={`https://www.youtube.com/embed/${youtubeVideoId}?rel=0&modestbranding=1`}
-                title={currentLesson.title}
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-              ></iframe>
-            ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 p-6 text-center">
-                <PlayCircle className="w-12 h-12 mb-3 text-slate-500" />
-                <p className="text-sm font-semibold text-white">Video pleer yuklanmadi</p>
-                <p className="text-xs text-slate-400 mt-1">Ushbu videoni YouTube da to'g'ridan-to'g'ri ko'rishingiz mumkin.</p>
-              </div>
-            )}
-          </div>
+          {youtubeVideoId ? (
+            <StrictYoutubePlayer
+              key={currentLesson.id}
+              videoId={youtubeVideoId}
+              title={currentLesson.title}
+              isExempt={isExemptFromStrictVideo}
+              isAlreadyCompleted={isCurrentCompleted}
+              onVideoCompleted={() => markLessonComplete(currentLesson.id)}
+            />
+          ) : (
+            <div className="bg-black rounded-2xl overflow-hidden shadow-xl aspect-video flex flex-col items-center justify-center text-slate-400 p-6 text-center">
+              <PlayCircle className="w-12 h-12 mb-3 text-slate-500" />
+              <p className="text-sm font-semibold text-white">Video pleer yuklanmadi</p>
+            </div>
+          )}
 
-          {/* Video Fallback & Open in YouTube button */}
-          <div className="flex items-center justify-between text-xs bg-slate-100 p-3 rounded-xl border border-slate-200">
-            <span className="text-slate-600">
-              Video ijro etilmayotgan bo'lsa yoki brauzer cheklovi bo'lsa:
-            </span>
-            <a
-              href={currentLesson.youtubeUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 font-bold text-primary-700 hover:text-primary-800 bg-white px-3 py-1.5 rounded-lg border border-slate-200 shadow-sm"
-            >
-              YouTube da ochish <ExternalLink className="w-3.5 h-3.5" />
-            </a>
-          </div>
+          {/* Video Fallback & Open in YouTube button (Only for exempt users) */}
+          {isExemptFromStrictVideo && (
+            <div className="flex items-center justify-between text-xs bg-slate-100 p-3 rounded-xl border border-slate-200">
+              <span className="text-slate-600">
+                Video ijro etilmayotgan bo'lsa yoki brauzer cheklovi bo'lsa:
+              </span>
+              <a
+                href={currentLesson.youtubeUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 font-bold text-primary-700 hover:text-primary-800 bg-white px-3 py-1.5 rounded-lg border border-slate-200 shadow-sm"
+              >
+                YouTube da ochish <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          )}
 
           {/* Action Row: Complete Lesson & Navigation */}
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <button
-                onClick={() => markLessonComplete(currentLesson.id)}
+                onClick={() => {
+                  if (isExemptFromStrictVideo || isCurrentCompleted) {
+                    markLessonComplete(currentLesson.id);
+                  }
+                }}
+                disabled={!isExemptFromStrictVideo && !isCurrentCompleted}
                 className={`px-5 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
                   isCurrentCompleted
                     ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                    : 'bg-primary-600 hover:bg-primary-700 text-white shadow-md'
+                    : isExemptFromStrictVideo
+                      ? 'bg-primary-600 hover:bg-primary-700 text-white shadow-md'
+                      : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
                 }`}
               >
                 {isCurrentCompleted ? (
@@ -140,10 +154,15 @@ export const ModuleLearnPage: React.FC<ModuleLearnPageProps> = ({ moduleId, onNa
                     <Check className="w-4 h-4 text-emerald-700" />
                     Dars O'zlashtirildi
                   </>
-                ) : (
+                ) : isExemptFromStrictVideo ? (
                   <>
                     <CheckCircle className="w-4 h-4" />
                     Darsni Tugatdim deb Belgilash
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle className="w-4 h-4" />
+                    Videoni Oxirigacha Ko'ring
                   </>
                 )}
               </button>
