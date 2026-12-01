@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { CourseProvider } from './context/CourseContext';
 import { Navbar } from './components/Navbar';
@@ -32,8 +32,18 @@ const MainApp: React.FC = () => {
       const certId = parts[2] || '';
       return { page: 'verify-cert', params: { certId } };
     }
+    if (path.startsWith('/dashboard')) {
+      return { page: 'dashboard' };
+    }
     return { page: currentUser ? 'dashboard' : 'landing' };
   });
+
+  // After Google OAuth redirect or login completes, move from landing/login/register to dashboard
+  useEffect(() => {
+    if (!loading && currentUser && (navState.page === 'landing' || navState.page === 'login' || navState.page === 'register')) {
+      setNavState({ page: 'dashboard' });
+    }
+  }, [currentUser, loading, navState.page]);
 
   const handleNavigate = (page: string, params?: any) => {
     setNavState({ page, params });

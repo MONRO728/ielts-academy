@@ -1,15 +1,17 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCourse } from '../context/CourseContext';
+import { certificateService } from '../services/certificateService';
+import { Certificate } from '../types';
 import { 
   Printer, 
   Award, 
-  CheckCircle2, 
   ShieldCheck, 
-  Download, 
   ArrowLeft,
-  ExternalLink,
-  Sparkles
+  Clock,
+  Send,
+  RefreshCw,
+  XCircle
 } from 'lucide-react';
 
 interface CertificatePageProps {
@@ -18,16 +20,57 @@ interface CertificatePageProps {
 
 export const CertificatePage: React.FC<CertificatePageProps> = ({ onNavigate }) => {
   const { currentUser } = useAuth();
-  const { progress, canGetCertificate } = useCourse();
+  const { progress, canGetCertificate, refreshProgress } = useCourse();
   const certificateRef = useRef<HTMLDivElement>(null);
 
-  const studentName = currentUser?.fullName || "IELTS Learner";
-  const certificateId = progress.certificateId || "IELTS-CERT-884920";
-  const issueDate = progress.certificateIssuedAt || new Date().toLocaleDateString('en-GB', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric'
-  });
+  const [certRecord, setCertRecord] = useState<Certificate | null>(null);
+  const [loadingCert, setLoadingCert] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const loadCertificate = useCallback(async () => {
+    if (!currentUser?.id) {
+      setLoadingCert(false);
+      return;
+    }
+    setLoadingCert(true);
+    const data = await certificateService.getUserCertificate(currentUser.id);
+    setCertRecord(data);
+    setLoadingCert(false);
+  }, [currentUser?.id]);
+
+  useEffect(() => {
+    loadCertificate();
+  }, [loadCertificate]);
+
+  const handleRequestCertificate = async () => {
+    if (!currentUser) return;
+    setErrorMsg(null);
+    setSubmitting(true);
+
+    const scores = Object.values(progress.testScores);
+    const avgScore =
+      scores.length > 0
+        ? Math.round(scores.reduce((sum, s) => sum + s.percentage, 0) / scores.length)
+        : 0;
+
+    const res = await certificateService.requestCertificate({
+      userId: currentUser.id,
+      studentName: currentUser.fullName || 'IELTS Learner',
+      studentEmail: currentUser.email,
+      completedModulesCount: progress.completedModules.length,
+      completedLessonsCount: progress.completedLessons.length,
+      averageScore: avgScore,
+    });
+
+    setSubmitting(false);
+    if (res.success && res.certificate) {
+      setCertRecord(res.certificate);
+      await refreshProgress();
+    } else {
+      setErrorMsg(res.error || "Ariza yuborishda xatolik yuz berdi.");
+    }
+  };
 
   const handlePrint = () => {
     window.print();
@@ -68,6 +111,127 @@ export const CertificatePage: React.FC<CertificatePageProps> = ({ onNavigate }) 
     );
   }
 
+  if (loadingCert) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-20 text-center text-slate-500 text-sm">
+        Sertifikat holati tekshirilmoqda...
+      </div>
+    );
+  }
+
+  // Case 1: Completed all 7 modules, but hasn't requested yet OR was rejected
+  if (!certRecord || certRecord.status === 'rejected') {
+    return (
+      <div className="max-w-2xl mx-auto px-4 py-16 text-center space-y-6">
+        <div className={`w-16 h-16 mx-auto rounded-3xl flex items-center justify-center ${
+          certRecord?.status === 'rejected'
+            ? 'bg-rose-100 text-rose-600'
+            : 'bg-emerald-100 text-emerald-700'
+        }`}>
+          {certRecord?.status === 'rejected' ? <XCircle className="w-8 h-8" /> : <Award className="w-8 h-8" />}
+        </div>
+
+        <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
+          {certRecord?.status === 'rejected'
+            ? "Sertifikat Arizasi Rad Etildi"
+            : "Tabriklaymiz! Kursni To'liq Tugatdingiz"}
+        </h1>
+
+        <p className="text-slate-600 text-sm max-w-lg mx-auto">
+          {certRecord?.status === 'rejected'
+            ? `Admin izohi: ${certRecord.adminNote || "Ma'lumotlarni qayta tekshirib, ariza yuboring."}`
+            : "Rasmiy sertifikat berilishidan oldin administrator sizning barcha 7 modul va test natijalaringizni tasdiqlaydi. Quyidagi tugmani bosib ariza yuboring."}
+        </p>
+
+        <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl max-w-md mx-auto text-xs text-slate-600 space-y-2 text-left">
+          <div className="flex justify-between">
+            <span>Talaba:</span>
+            <span className="font-bold text-slate-900">{currentUser?.fullName}</span>
+          </div>
+          <div className="flex justify-between">
+            <span>Tugallangan modullar:</span>
+            <span className="font-bold text-emerald-600">{progress.completedModules.length} / 7 ta</span>
+          </div>
+          <div className="flex justify-between">
+            <span>O'zlashtirilgan darslar:</span>
+            <span className="font-bold text-emerald-600">{progress.completedLessons.length} / 21 ta</span>
+          </div>
+        </div>
+
+        {errorMsg && (
+          <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl max-w-md mx-auto">
+            {errorMsg}
+          </div>
+        )}
+
+        <div className="flex flex-wrap justify-center gap-3">
+          <button
+            onClick={handleRequestCertificate}
+            disabled={submitting}
+            className="px-6 py-3 bg-primary-600 hover:bg-primary-700 text-white font-bold rounded-xl text-xs sm:text-sm shadow-md flex items-center gap-2 disabled:opacity-50"
+          >
+            <Send className="w-4 h-4" />
+            {submitting ? "Yuborilmoqda..." : "Sertifikat Uchun Ariza Yuborish"}
+          </button>
+          <button
+            onClick={() => onNavigate('dashboard')}
+            className="px-5 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs sm:text-sm"
+          >
+            Boshqaruv Paneliga Qaytish
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Case 2: Request is pending admin approval
+  if (certRecord.status === 'pending') {
+    return (
+      <div className="max-w-2xl mx-auto px-4 py-16 text-center space-y-6">
+        <div className="w-16 h-16 mx-auto rounded-3xl bg-amber-100 text-amber-700 flex items-center justify-center">
+          <Clock className="w-8 h-8" />
+        </div>
+        <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
+          Admin Tasdiqlashi Kutilmoqda
+        </h1>
+        <p className="text-slate-600 text-sm max-w-lg mx-auto">
+          Sertifikat olish bo'yicha arizangiz qabul qilindi. Administrator sizning kursni to'liq o'qib tugatganingizni tasdiqlaganidan so'ng sertifikatingiz shu sahifada ochiladi va rasmiy tekshiruv tizimiga qo'shiladi.
+        </p>
+
+        <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-2xl max-w-md mx-auto text-xs text-amber-950 space-y-2 text-left">
+          <div className="flex justify-between">
+            <span>Ariza ID:</span>
+            <span className="font-mono font-bold">{certRecord.certificateId}</span>
+          </div>
+          <div className="flex justify-between">
+            <span>Holat:</span>
+            <span className="font-bold text-amber-700">Tekshiruvda (Pending)</span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap justify-center gap-3">
+          <button
+            onClick={loadCertificate}
+            className="px-5 py-2.5 bg-primary-600 hover:bg-primary-700 text-white font-bold rounded-xl text-xs sm:text-sm flex items-center gap-2 shadow-sm"
+          >
+            <RefreshCw className="w-4 h-4" /> Holatni Yangilash
+          </button>
+          <button
+            onClick={() => onNavigate('dashboard')}
+            className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs sm:text-sm"
+          >
+            Boshqaruv Paneliga Qaytish
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Case 3: Approved by Admin -> Show Official Certificate
+  const studentName = certRecord.studentName || currentUser?.fullName || 'IELTS Learner';
+  const certificateId = certRecord.certificateId;
+  const issueDate = certRecord.approvedAt || certRecord.issuedAt;
+
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
       {/* Top Banner and Actions */}
@@ -85,7 +249,7 @@ export const CertificatePage: React.FC<CertificatePageProps> = ({ onNavigate }) 
             Rasmiy Bitiruv Sertifikati
           </h1>
           <p className="text-xs text-slate-500">
-            Siz 7 ta modul va 21 ta darslikni to'liq tamomladingiz. Sertifikatni chop etishingiz yoki PDF qilib saqlashingiz mumkin.
+            Admin tomonidan tasdiqlangan rasmiy bitiruv sertifikati. Chop etishingiz yoki PDF qilib saqlashingiz mumkin.
           </p>
         </div>
 
@@ -98,22 +262,6 @@ export const CertificatePage: React.FC<CertificatePageProps> = ({ onNavigate }) 
             Chop Etish / PDF Yuklash
           </button>
         </div>
-      </div>
-
-      {/* External reference note */}
-      <div className="no-print bg-amber-50/70 border border-amber-200/80 rounded-2xl p-4 text-xs text-amber-900 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-        <div>
-          <span className="font-bold">Dizayn andozasi: </span>
-          Maroon & Gold Elegant Professional dizayni asosida yaratilgan rasmiy HTML/CSS sertifikati.
-        </div>
-        <a
-          href="https://canva.link/v1r1hu1itex8hst"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 font-bold text-amber-800 hover:underline shrink-0"
-        >
-          Canva andozasini ko'rish <ExternalLink className="w-3.5 h-3.5" />
-        </a>
       </div>
 
       {/* Actual Certificate Document (Optimized for Screen & Print) */}

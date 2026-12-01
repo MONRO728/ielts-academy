@@ -53,14 +53,35 @@ export interface TestAttempt {
   userAnswers?: { [qId: number]: number };
 }
 
+export type CertificateStatus = 'pending' | 'approved' | 'rejected';
+
 export interface Certificate {
-  id: string;
+  id?: string;
   certificateId: string;
   userId: string;
   studentName: string;
+  studentEmail?: string;
   courseName: string;
   issuedAt: string;
   isValid: boolean;
+  status: CertificateStatus;
+  completedModulesCount?: number;
+  completedLessonsCount?: number;
+  averageScore?: number;
+  approvedAt?: string;
+  adminNote?: string;
+}
+
+export interface EssayFeedback {
+  overallBand: number;
+  taskResponse: number;
+  coherenceCohesion: number;
+  lexicalResource: number;
+  grammaticalRange: number;
+  summary: string;
+  strengths: string[];
+  improvements: string[];
+  correctedSentences?: { original: string; corrected: string; reason: string }[];
 }
 
 export interface UserProgress {
@@ -80,4 +101,5 @@ export interface UserProgress {
   };
   certificateId?: string;
   certificateIssuedAt?: string;
+  certificateStatus?: CertificateStatus;
 }

@@ -100,18 +100,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Google OAuth Real Provider
   const signInWithGoogle = async (): Promise<{ error?: string }> => {
     if (!isSupabaseConfigured) {
-      // Demo Google Mock Login when external Supabase project is not yet configured
-      const demoUser: User = {
-        id: 'google_user_' + Date.now(),
-        email: 'student.google@gmail.com',
-        fullName: 'Google Authenticated Learner',
-        role: 'student',
-        avatarUrl: 'https://lh3.googleusercontent.com/a/default-user=s96-c',
-        registeredAt: new Date().toISOString()
+      return {
+        error:
+          "Google orqali haqiqiy kirish uchun Supabase loyihasi (.env va Vercel sozlamalarida VITE_SUPABASE_URL hamda VITE_SUPABASE_ANON_KEY) ulanishi va Supabase Authentication -> Providers -> Google yoqilishi kerak."
       };
-      setCurrentUser(demoUser);
-      localStorage.setItem(LOCAL_STORAGE_SESSION, JSON.stringify(demoUser));
-      return {};
     }
 
     try {
@@ -121,7 +113,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           redirectTo: window.location.origin + '/dashboard',
           queryParams: {
             access_type: 'offline',
-            prompt: 'consent',
+            prompt: 'select_account',
           }
         }
       });
@@ -144,7 +136,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, message: "Ism va email manzilini kiriting." };
     }
 
-    if (isSupabaseConfigured && password) {
+    if (!password || password.length < 6) {
+      return { success: false, message: "Parol kamida 6 ta belgidan iborat bo'lishi kerak." };
+    }
+
+    if (isSupabaseConfigured) {
       const { data, error } = await supabase.auth.signUp({
         email: trimmedEmail,
         password,
@@ -160,11 +156,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (data.user) {
-        syncSupabaseProfile(data.user);
+        await syncSupabaseProfile(data.user);
       }
       return { success: true };
     } else {
-      // Local development fallback
+      // Local development fallback (strict validation)
       const users: User[] = JSON.parse(localStorage.getItem(LOCAL_STORAGE_USERS) || '[]');
       if (users.find(u => u.email === trimmedEmail)) {
         return { success: false, message: "Bu email bilan oldin ro'yxatdan o'tilgan." };
@@ -174,14 +170,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         id: 'user_' + Date.now(),
         fullName: trimmedName,
         email: trimmedEmail,
+        password,
         role: trimmedEmail.includes('admin') ? 'admin' : 'student',
         registeredAt: new Date().toISOString()
       };
 
       users.push(newUser);
       localStorage.setItem(LOCAL_STORAGE_USERS, JSON.stringify(users));
-      localStorage.setItem(LOCAL_STORAGE_SESSION, JSON.stringify(newUser));
-      setCurrentUser(newUser);
+      const { password: _pwd, ...safeUser } = newUser;
+      localStorage.setItem(LOCAL_STORAGE_SESSION, JSON.stringify(safeUser));
+      setCurrentUser(safeUser);
       return { success: true };
     }
   };
@@ -189,42 +187,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const loginWithEmail = async (email: string, password?: string) => {
     const trimmedEmail = email.trim().toLowerCase();
 
-    if (isSupabaseConfigured && password) {
+    if (!trimmedEmail || !password) {
+      return { success: false, message: "Email va parolni kiriting." };
+    }
+
+    if (isSupabaseConfigured) {
       const { data, error } = await supabase.auth.signInWithPassword({
         email: trimmedEmail,
         password
       });
 
       if (error) {
-        return { success: false, message: error.message };
+        return { success: false, message: "Email yoki parol noto'g'ri." };
       }
 
       if (data.user) {
-        syncSupabaseProfile(data.user);
+        await syncSupabaseProfile(data.user);
       }
       return { success: true };
     } else {
       const users: User[] = JSON.parse(localStorage.getItem(LOCAL_STORAGE_USERS) || '[]');
       const found = users.find(u => u.email === trimmedEmail);
 
-      if (!found) {
-        // Create demo account on the fly for effortless testing
-        const autoUser: User = {
-          id: 'user_' + Date.now(),
-          fullName: trimmedEmail.split('@')[0],
-          email: trimmedEmail,
-          role: trimmedEmail.includes('admin') ? 'admin' : 'student',
-          registeredAt: new Date().toISOString()
-        };
-        users.push(autoUser);
-        localStorage.setItem(LOCAL_STORAGE_USERS, JSON.stringify(users));
-        localStorage.setItem(LOCAL_STORAGE_SESSION, JSON.stringify(autoUser));
-        setCurrentUser(autoUser);
-        return { success: true };
+      if (!found || found.password !== password) {
+        return { success: false, message: "Email yoki parol noto'g'ri. Avval ro'yxatdan o'tganingizga ishonch hosil qiling." };
       }
 
-      localStorage.setItem(LOCAL_STORAGE_SESSION, JSON.stringify(found));
-      setCurrentUser(found);
+      const { password: _pwd, ...safeUser } = found;
+      localStorage.setItem(LOCAL_STORAGE_SESSION, JSON.stringify(safeUser));
+      setCurrentUser(safeUser);
       return { success: true };
     }
   };

@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { modulesData, extractYoutubeId } from '../data/courseData';
 import { useCourse } from '../context/CourseContext';
+import { WritingEssayNote } from '../components/WritingEssayNote';
 import { 
   PlayCircle, 
   CheckCircle, 
@@ -25,7 +26,16 @@ export const ModuleLearnPage: React.FC<ModuleLearnPageProps> = ({ moduleId, onNa
   const { markLessonComplete, isLessonCompleted, isModuleEligibleForTest, progress } = useCourse();
 
   const [activeLessonIndex, setActiveLessonIndex] = useState(0);
-  const currentLesson = currentModule.lessons[activeLessonIndex];
+
+  // Resume from the first incomplete lesson in this module
+  useEffect(() => {
+    const firstIncomplete = currentModule.lessons.findIndex(
+      (l) => !progress.completedLessons.includes(l.id)
+    );
+    setActiveLessonIndex(firstIncomplete >= 0 ? firstIncomplete : 0);
+  }, [currentModule.id]);
+
+  const currentLesson = currentModule.lessons[activeLessonIndex] || currentModule.lessons[0];
   const isCurrentCompleted = isLessonCompleted(currentLesson.id);
   const eligibleForTest = isModuleEligibleForTest(currentModule.id);
 
@@ -212,6 +222,11 @@ export const ModuleLearnPage: React.FC<ModuleLearnPageProps> = ({ moduleId, onNa
               </div>
             </div>
           </div>
+
+          {/* Writing Module Dedicated Essay Note & Gemini AI Checker (Modules 4 & 5) */}
+          {(currentModule.id === 4 || currentModule.id === 5) && (
+            <WritingEssayNote moduleId={currentModule.id} />
+          )}
         </div>
 
         {/* Right Side: Module Lessons Navigation (Col 4) */}

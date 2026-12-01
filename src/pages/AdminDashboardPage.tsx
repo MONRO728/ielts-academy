@@ -1,19 +1,21 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { modulesData } from '../data/courseData';
 import { useAuth } from '../context/AuthContext';
+import { certificateService } from '../services/certificateService';
+import { Certificate } from '../types';
 import { 
   ShieldAlert, 
   Users, 
   BookOpen, 
   Award, 
-  Edit3, 
   Save, 
   Check, 
-  ExternalLink,
-  PlusCircle,
-  FileQuestion,
   Lock,
-  ArrowLeft
+  ArrowLeft,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  RefreshCw
 } from 'lucide-react';
 
 interface AdminDashboardPageProps {
@@ -22,9 +24,44 @@ interface AdminDashboardPageProps {
 
 export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNavigate }) => {
   const { currentUser } = useAuth();
-  const [activeTab, setActiveTab] = useState<'overview' | 'content' | 'students'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'certificates' | 'content'>('certificates');
   const [selectedModuleId, setSelectedModuleId] = useState<number>(1);
   const [saveNotice, setSaveNotice] = useState(false);
+
+  const [certRequests, setCertRequests] = useState<Certificate[]>([]);
+  const [loadingCerts, setLoadingCerts] = useState(false);
+  const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
+
+  const loadCertRequests = useCallback(async () => {
+    setLoadingCerts(true);
+    const data = await certificateService.getAllCertificatesForAdmin();
+    setCertRequests(data);
+    setLoadingCerts(false);
+  }, []);
+
+  useEffect(() => {
+    if (currentUser?.role === 'admin') {
+      loadCertRequests();
+    }
+  }, [currentUser?.role, loadCertRequests]);
+
+  const handleApprove = async (certificateId: string) => {
+    if (!currentUser) return;
+    setActionLoadingId(certificateId);
+    await certificateService.approveCertificate(certificateId, currentUser.id);
+    await loadCertRequests();
+    setActionLoadingId(null);
+  };
+
+  const handleReject = async (certificateId: string) => {
+    const note = prompt("Rad etish sababini kiriting (ixtiyoriy):") || "Ma'lumotlar yetarli emas";
+    setActionLoadingId(certificateId);
+    await certificateService.rejectCertificate(certificateId, note);
+    await loadCertRequests();
+    setActionLoadingId(null);
+  };
+
+  const pendingCount = certRequests.filter(c => c.status === 'pending').length;
 
   // Selected module editable state
   const selectedModule = modulesData.find(m => m.id === selectedModuleId) || modulesData[0];
@@ -83,7 +120,23 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b border-slate-200 gap-4">
+      <div className="flex flex-wrap border-b border-slate-200 gap-4">
+        <button
+          onClick={() => setActiveTab('certificates')}
+          className={`pb-3 text-sm font-bold flex items-center gap-2 border-b-2 transition-all ${
+            activeTab === 'certificates'
+              ? 'border-primary-600 text-primary-600'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Award className="w-4 h-4" />
+          Sertifikat Arizalari
+          {pendingCount > 0 && (
+            <span className="px-2 py-0.5 text-[11px] rounded-full bg-amber-500 text-white font-bold">
+              {pendingCount}
+            </span>
+          )}
+        </button>
         <button
           onClick={() => setActiveTab('overview')}
           className={`pb-3 text-sm font-bold flex items-center gap-2 border-b-2 transition-all ${
@@ -105,6 +158,97 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
           <BookOpen className="w-4 h-4" /> Darslar va Savollarni Tahrirlash
         </button>
       </div>
+
+      {activeTab === 'certificates' && (
+        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="font-bold text-slate-900 text-lg">Sertifikat Olish Arizalari</h3>
+              <p className="text-xs text-slate-500">
+                Kursni tugatgan talabalarni tekshirib, sertifikatni tasdiqlang yoki rad eting.
+              </p>
+            </div>
+            <button
+              onClick={loadCertRequests}
+              className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold flex items-center gap-1.5"
+            >
+              <RefreshCw className="w-3.5 h-3.5" /> Yangilash
+            </button>
+          </div>
+
+          {loadingCerts ? (
+            <div className="py-10 text-center text-xs text-slate-500">Yuklanmoqda...</div>
+          ) : certRequests.length === 0 ? (
+            <div className="py-12 text-center text-sm text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+              Hozircha sertifikat uchun arizalar mavjud emas.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {certRequests.map((cert) => (
+                <div
+                  key={cert.certificateId}
+                  className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-slate-900 text-sm">{cert.studentName}</span>
+                      {cert.studentEmail && (
+                        <span className="text-xs text-slate-500">({cert.studentEmail})</span>
+                      )}
+                      {cert.status === 'approved' && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700">
+                          <CheckCircle2 className="w-3 h-3" /> Tasdiqlangan
+                        </span>
+                      )}
+                      {cert.status === 'pending' && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
+                          <Clock className="w-3 h-3" /> Kutilmoqda
+                        </span>
+                      )}
+                      {cert.status === 'rejected' && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700">
+                          <XCircle className="w-3 h-3" /> Rad etilgan
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-slate-600 flex flex-wrap gap-x-4 gap-y-1">
+                      <span>ID: <strong className="font-mono">{cert.certificateId}</strong></span>
+                      <span>Modullar: <strong>{cert.completedModulesCount ?? 7}/7</strong></span>
+                      <span>Darslar: <strong>{cert.completedLessonsCount ?? 21}/21</strong></span>
+                      {typeof cert.averageScore === 'number' && cert.averageScore > 0 && (
+                        <span>O'rtacha test: <strong>{cert.averageScore}%</strong></span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {cert.status !== 'approved' && (
+                      <button
+                        onClick={() => handleApprove(cert.certificateId)}
+                        disabled={actionLoadingId === cert.certificateId}
+                        className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-sm disabled:opacity-50"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        Tasdiqlash
+                      </button>
+                    )}
+                    {cert.status !== 'rejected' && (
+                      <button
+                        onClick={() => handleReject(cert.certificateId)}
+                        disabled={actionLoadingId === cert.certificateId}
+                        className="px-4 py-2 bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold rounded-xl text-xs flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        Rad etish
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {activeTab === 'overview' && (
         <div className="space-y-6">

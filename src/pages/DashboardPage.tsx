@@ -20,17 +20,19 @@ interface DashboardPageProps {
 }
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
-  const { currentUser } = useAuth();
+  const { currentUser, isLiveSupabase } = useAuth();
   const { 
     progress, 
     isModuleCompleted, 
     isModuleUnlocked, 
     getOverallStats, 
     canGetCertificate,
+    getResumeModuleId,
     resetProgress 
   } = useCourse();
 
   const stats = getOverallStats();
+  const resumeModuleId = getResumeModuleId();
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
@@ -61,11 +63,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
               </button>
             ) : (
               <button
-                onClick={() => onNavigate('modules')}
+                onClick={() => onNavigate('module-learn', { moduleId: resumeModuleId })}
                 className="px-6 py-3 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold text-sm shadow-md transition-all flex items-center gap-2"
               >
                 <PlayCircle className="w-5 h-5" />
-                Darslarni Davom Ettirish
+                {stats.completedModulesCount > 0 || stats.completedLessonsCount > 0
+                  ? `Modul ${resumeModuleId} dan Davom Ettirish`
+                  : "Darslarni Boshlash"}
               </button>
             )}
           </div>
@@ -134,11 +138,29 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
             </div>
           </div>
           <div className="mt-4">
-            <div className={`text-base sm:text-lg font-bold ${canGetCertificate ? 'text-amber-600' : 'text-slate-500'}`}>
-              {canGetCertificate ? "Taqdim etildi 🎉" : "Modullarni kutilmoqda"}
+            <div className={`text-base sm:text-lg font-bold ${
+              progress.certificateStatus === 'approved'
+                ? 'text-emerald-600'
+                : canGetCertificate
+                  ? 'text-amber-600'
+                  : 'text-slate-500'
+            }`}>
+              {progress.certificateStatus === 'approved'
+                ? "Tasdiqlangan 🎉"
+                : progress.certificateStatus === 'pending'
+                  ? "Admin tekshiruvida"
+                  : canGetCertificate
+                    ? "Ariza topshirishga tayyor"
+                    : "Modullar kutilmoqda"}
             </div>
             <p className="text-xs text-slate-400 mt-1">
-              {canGetCertificate ? "Chop etishga tayyor" : "7 ta modul 60%+ kerak"}
+              {progress.certificateStatus === 'approved'
+                ? "Chop etishga tayyor"
+                : progress.certificateStatus === 'pending'
+                  ? "Admin tasdiqlashi kutilmoqda"
+                  : canGetCertificate
+                    ? "Sertifikat bo'limidan ariza yuboring"
+                    : "7 ta modul 60%+ kerak"}
             </p>
           </div>
         </div>
@@ -243,7 +265,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
       <div className="pt-8 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-4">
         <div className="flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-emerald-500" />
-          <span>Barcha natijalaringiz brauzeringiz xotirasida (LocalStorage) to'liq saqlanadi.</span>
+          <span>
+            {isLiveSupabase
+              ? "Barcha natijalaringiz bulutli bazada (Supabase) akkauntingizga bog'lab saqlanadi — boshqa qurilmadan ham davom ettirishingiz mumkin."
+              : "Lokal rejim: bulutli sinxronizatsiya uchun Supabase sozlamalarini ulang."}
+          </span>
         </div>
         <button
           onClick={() => {

@@ -19,12 +19,11 @@ export const AuthPage: React.FC<AuthPagesProps> = ({ mode, onNavigate }) => {
     setError(null);
     setLoading(true);
     const res = await signInWithGoogle();
-    setLoading(false);
     if (res.error) {
       setError(res.error);
-    } else {
-      onNavigate('dashboard');
+      setLoading(false);
     }
+    // When Supabase OAuth succeeds, the browser redirects to Google automatically
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -168,6 +167,8 @@ export const AuthPage: React.FC<AuthPagesProps> = ({ mode, onNavigate }) => {
                 <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="password"
+                  required
+                  minLength={6}
                   placeholder="Kamida 6 ta belgi"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}

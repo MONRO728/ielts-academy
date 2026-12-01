@@ -2,9 +2,11 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { UserProgress } from '../types';
 import { modulesData } from '../data/courseData';
 import { useAuth } from './AuthContext';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 
 interface CourseContextType {
   progress: UserProgress;
+  progressLoading: boolean;
   markLessonComplete: (lessonId: number) => void;
   recordTestResult: (moduleId: number, score: number, total: number) => { passed: boolean; unlockedNext: boolean };
   isLessonCompleted: (lessonId: number) => boolean;
@@ -13,6 +15,8 @@ interface CourseContextType {
   isModuleEligibleForTest: (moduleId: number) => boolean;
   canGetCertificate: boolean;
   resetProgress: () => void;
+  refreshProgress: () => Promise<void>;
+  getResumeModuleId: () => number;
   getOverallStats: () => {
     completedLessonsCount: number;
     completedModulesCount: number;
@@ -23,18 +27,18 @@ interface CourseContextType {
 
 const CourseContext = createContext<CourseContextType | undefined>(undefined);
 
+const makeDefaultProgress = (userId: string): UserProgress => ({
+  userId,
+  completedLessons: [],
+  completedModules: [],
+  unlockedModules: [1],
+  testScores: {},
+});
+
 export const CourseProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { currentUser } = useAuth();
   const userId = currentUser ? currentUser.id : 'guest_user';
   const storageKey = `ielts_progress_${userId}`;
-
-  const defaultProgress: UserProgress = {
-    userId,
-    completedLessons: [],
-    completedModules: [],
-    unlockedModules: [1], // Module 1 always unlocked
-    testScores: {},
-  };
 
   const [progress, setProgress] = useState<UserProgress>(() => {
     try {
@@ -49,8 +53,81 @@ export const CourseProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } catch (e) {
       console.error(e);
     }
-    return defaultProgress;
+    return makeDefaultProgress(userId);
   });
+
+  const [progressLoading, setProgressLoading] = useState(false);
+
+  const loadFromSupabase = useCallback(async (uid: string) => {
+    if (!isSupabaseConfigured || uid === 'guest_user') return;
+    setProgressLoading(true);
+    try {
+      const [lessonsRes, modulesRes, attemptsRes, certRes] = await Promise.all([
+        supabase.from('lesson_progress').select('lesson_id').eq('user_id', uid),
+        supabase.from('module_progress').select('module_id, is_unlocked, is_completed').eq('user_id', uid),
+        supabase.from('test_attempts').select('module_id, score, total, percentage, passed, attempt_number, created_at').eq('user_id', uid).order('created_at', { ascending: true }),
+        supabase.from('certificates').select('certificate_id, issued_at, status').eq('user_id', uid).maybeSingle(),
+      ]);
+
+      const completedLessons = (lessonsRes.data || []).map((r: any) => Number(r.lesson_id));
+      const completedModules: number[] = [];
+      const unlockedSet = new Set<number>([1]);
+
+      for (const m of modulesRes.data || []) {
+        const mid = Number(m.module_id);
+        if (m.is_unlocked) unlockedSet.add(mid);
+        if (m.is_completed) {
+          completedModules.push(mid);
+          unlockedSet.add(mid);
+          if (mid + 1 <= 7) unlockedSet.add(mid + 1);
+        }
+      }
+
+      const testScores: UserProgress['testScores'] = {};
+      for (const a of attemptsRes.data || []) {
+        const mid = Number(a.module_id);
+        const prev = testScores[mid];
+        testScores[mid] = {
+          score: a.score,
+          total: a.total,
+          percentage: a.percentage,
+          passed: a.passed || Boolean(prev?.passed),
+          attempts: Math.max(a.attempt_number || 1, (prev?.attempts || 0) + 1),
+          completedAt: a.created_at,
+        };
+        if (a.passed && !completedModules.includes(mid)) {
+          completedModules.push(mid);
+          unlockedSet.add(mid);
+          if (mid + 1 <= 7) unlockedSet.add(mid + 1);
+        }
+      }
+
+      const cert = certRes.data;
+      const cloudProgress: UserProgress = {
+        userId: uid,
+        completedLessons: Array.from(new Set(completedLessons)),
+        completedModules: Array.from(new Set(completedModules)).sort((a, b) => a - b),
+        unlockedModules: Array.from(unlockedSet).sort((a, b) => a - b),
+        testScores,
+        certificateId: cert?.certificate_id,
+        certificateIssuedAt: cert?.issued_at
+          ? new Date(cert.issued_at).toLocaleDateString('en-GB', {
+              day: 'numeric',
+              month: 'long',
+              year: 'numeric',
+            })
+          : undefined,
+        certificateStatus: cert?.status,
+      };
+
+      setProgress(cloudProgress);
+      localStorage.setItem(`ielts_progress_${uid}`, JSON.stringify(cloudProgress));
+    } catch (err) {
+      console.error('Failed to sync progress from Supabase:', err);
+    } finally {
+      setProgressLoading(false);
+    }
+  }, []);
 
   // Reload progress when active user changes
   useEffect(() => {
@@ -63,23 +140,27 @@ export const CourseProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         setProgress(parsed);
       } else {
-        setProgress({
-          userId,
-          completedLessons: [],
-          completedModules: [],
-          unlockedModules: [1],
-          testScores: {}
-        });
+        setProgress(makeDefaultProgress(userId));
       }
     } catch {
-      setProgress(defaultProgress);
+      setProgress(makeDefaultProgress(userId));
     }
-  }, [userId]);
 
-  // Persist progress to local storage
+    if (isSupabaseConfigured && currentUser?.id) {
+      loadFromSupabase(currentUser.id);
+    }
+  }, [userId, currentUser?.id, loadFromSupabase]);
+
+  // Persist progress to local storage as cache
   useEffect(() => {
     localStorage.setItem(storageKey, JSON.stringify(progress));
   }, [progress, storageKey]);
+
+  const refreshProgress = useCallback(async () => {
+    if (currentUser?.id && isSupabaseConfigured) {
+      await loadFromSupabase(currentUser.id);
+    }
+  }, [currentUser?.id, loadFromSupabase]);
 
   const isLessonCompleted = useCallback((lessonId: number) => {
     return progress.completedLessons.includes(lessonId);
@@ -108,12 +189,25 @@ export const CourseProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         completedLessons: [...prev.completedLessons, lessonId]
       };
     });
+
+    if (isSupabaseConfigured && currentUser?.id) {
+      supabase
+        .from('lesson_progress')
+        .upsert(
+          { user_id: currentUser.id, lesson_id: lessonId, completed_at: new Date().toISOString() },
+          { onConflict: 'user_id,lesson_id' }
+        )
+        .then(({ error }) => {
+          if (error) console.error('Supabase lesson_progress sync error:', error);
+        });
+    }
   };
 
   const recordTestResult = (moduleId: number, score: number, total: number) => {
     const percentage = Math.round((score / total) * 100);
     const passed = percentage >= 60;
     let unlockedNext = false;
+    const attemptNumber = (progress.testScores[moduleId]?.attempts || 0) + 1;
 
     setProgress(prev => {
       const existingAttempts = prev.testScores[moduleId]?.attempts || 0;
@@ -144,43 +238,87 @@ export const CourseProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
 
-      // Check certificate eligibility
-      let certificateId = prev.certificateId;
-      let certificateIssuedAt = prev.certificateIssuedAt;
-      if (updatedCompletedModules.length >= 7 && !certificateId) {
-        certificateId = 'IELTS-CERT-' + Math.random().toString(36).substring(2, 8).toUpperCase() + '-' + Date.now().toString().slice(-4);
-        certificateIssuedAt = new Date().toLocaleDateString('en-GB', {
-          day: 'numeric',
-          month: 'long',
-          year: 'numeric'
-        });
-      }
-
       return {
         ...prev,
         testScores: updatedScores,
         completedModules: updatedCompletedModules,
         unlockedModules: updatedUnlockedModules,
-        certificateId,
-        certificateIssuedAt
       };
     });
+
+    if (isSupabaseConfigured && currentUser?.id) {
+      const now = new Date().toISOString();
+      supabase
+        .from('test_attempts')
+        .insert({
+          user_id: currentUser.id,
+          module_id: moduleId,
+          score,
+          total,
+          percentage,
+          passed,
+          user_answers: {},
+          attempt_number: attemptNumber,
+        })
+        .then(({ error }) => {
+          if (error) console.error('Supabase test_attempts sync error:', error);
+        });
+
+      if (passed) {
+        const rows: any[] = [
+          {
+            user_id: currentUser.id,
+            module_id: moduleId,
+            is_unlocked: true,
+            is_completed: true,
+            completed_at: now,
+          }
+        ];
+        if (moduleId + 1 <= 7) {
+          rows.push({
+            user_id: currentUser.id,
+            module_id: moduleId + 1,
+            is_unlocked: true,
+            is_completed: progress.completedModules.includes(moduleId + 1),
+            unlocked_at: now,
+          });
+        }
+        supabase
+          .from('module_progress')
+          .upsert(rows, { onConflict: 'user_id,module_id' })
+          .then(({ error }) => {
+            if (error) console.error('Supabase module_progress sync error:', error);
+          });
+      }
+    }
 
     return { passed, unlockedNext };
   };
 
   const canGetCertificate = progress.completedModules.length >= 7;
 
+  const getResumeModuleId = useCallback(() => {
+    for (const mod of modulesData) {
+      if (progress.unlockedModules.includes(mod.id) && !progress.completedModules.includes(mod.id)) {
+        return mod.id;
+      }
+    }
+    return progress.completedModules.length >= 7 ? 7 : 1;
+  }, [progress.unlockedModules, progress.completedModules]);
+
   const resetProgress = () => {
-    const reset = {
-      userId,
-      completedLessons: [],
-      completedModules: [],
-      unlockedModules: [1],
-      testScores: {}
-    };
+    const reset = makeDefaultProgress(userId);
     setProgress(reset);
     localStorage.setItem(storageKey, JSON.stringify(reset));
+
+    if (isSupabaseConfigured && currentUser?.id) {
+      Promise.all([
+        supabase.from('lesson_progress').delete().eq('user_id', currentUser.id),
+        supabase.from('module_progress').delete().eq('user_id', currentUser.id).neq('module_id', 1),
+        supabase.from('module_progress').update({ is_completed: false, completed_at: null }).eq('user_id', currentUser.id).eq('module_id', 1),
+        supabase.from('test_attempts').delete().eq('user_id', currentUser.id),
+      ]).catch(err => console.error('Supabase reset error:', err));
+    }
   };
 
   const getOverallStats = () => {
@@ -202,6 +340,7 @@ export const CourseProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   return (
     <CourseContext.Provider value={{
       progress,
+      progressLoading,
       markLessonComplete,
       recordTestResult,
       isLessonCompleted,
@@ -210,6 +349,8 @@ export const CourseProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       isModuleEligibleForTest,
       canGetCertificate,
       resetProgress,
+      refreshProgress,
+      getResumeModuleId,
       getOverallStats
     }}>
       {children}
