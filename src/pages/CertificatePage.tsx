@@ -119,8 +119,10 @@ export const CertificatePage: React.FC<CertificatePageProps> = ({ onNavigate }) 
     );
   }
 
-  // Case 1: Completed all 7 modules, but hasn't requested yet OR was rejected
-  if (!certRecord || certRecord.status === 'rejected') {
+  const isAdmin = currentUser?.role === 'admin';
+
+  // Case 1: Completed all 7 modules, but hasn't requested yet OR was rejected (Admins bypass this)
+  if (!isAdmin && (!certRecord || certRecord.status === 'rejected')) {
     return (
       <div className="max-w-2xl mx-auto px-4 py-16 text-center space-y-6">
         <div className={`w-16 h-16 mx-auto rounded-3xl flex items-center justify-center ${
@@ -184,8 +186,8 @@ export const CertificatePage: React.FC<CertificatePageProps> = ({ onNavigate }) 
     );
   }
 
-  // Case 2: Request is pending admin approval
-  if (certRecord.status === 'pending') {
+  // Case 2: Request is pending admin approval (Admins bypass this)
+  if (!isAdmin && certRecord?.status === 'pending') {
     return (
       <div className="max-w-2xl mx-auto px-4 py-16 text-center space-y-6">
         <div className="w-16 h-16 mx-auto rounded-3xl bg-amber-100 text-amber-700 flex items-center justify-center">
@@ -227,10 +229,13 @@ export const CertificatePage: React.FC<CertificatePageProps> = ({ onNavigate }) 
     );
   }
 
-  // Case 3: Approved by Admin -> Show Official Certificate
-  const studentName = certRecord.studentName || currentUser?.fullName || 'IELTS Learner';
-  const certificateId = certRecord.certificateId;
-  const issueDate = certRecord.approvedAt || certRecord.issuedAt;
+  // Case 3: Approved by Admin (or Admin user) -> Show Official Certificate
+  const studentName = certRecord?.studentName || currentUser?.fullName || 'IELTS Learner';
+  const certificateId = certRecord?.certificateId || 'IELTS-ADMIN-OFFICIAL';
+  const issueDate =
+    certRecord?.approvedAt ||
+    certRecord?.issuedAt ||
+    new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">

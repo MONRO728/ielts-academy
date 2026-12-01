@@ -170,16 +170,19 @@ export const CourseProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return progress.completedModules.includes(moduleId);
   }, [progress.completedModules]);
 
+  const isAdmin = currentUser?.role === 'admin';
+
   const isModuleUnlocked = useCallback((moduleId: number) => {
-    if (moduleId === 1) return true;
+    if (isAdmin || moduleId === 1) return true;
     return progress.unlockedModules.includes(moduleId);
-  }, [progress.unlockedModules]);
+  }, [progress.unlockedModules, isAdmin]);
 
   const isModuleEligibleForTest = useCallback((moduleId: number) => {
+    if (isAdmin) return true;
     const mod = modulesData.find(m => m.id === moduleId);
     if (!mod) return false;
     return mod.lessons.every(l => progress.completedLessons.includes(l.id));
-  }, [progress.completedLessons]);
+  }, [progress.completedLessons, isAdmin]);
 
   const markLessonComplete = (lessonId: number) => {
     setProgress(prev => {
@@ -295,7 +298,7 @@ export const CourseProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return { passed, unlockedNext };
   };
 
-  const canGetCertificate = progress.completedModules.length >= 7;
+  const canGetCertificate = isAdmin || progress.completedModules.length >= 7;
 
   const getResumeModuleId = useCallback(() => {
     for (const mod of modulesData) {
