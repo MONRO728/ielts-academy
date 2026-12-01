@@ -16,12 +16,22 @@ interface WritingEssayNoteProps {
   moduleId: number;
 }
 
-const PROMPTS: Record<number, { taskType: string; minWords: number; prompt: string }> = {
+const TASK1_CHART_DATA = [
+  { year: 2000, a: 45, b: 30, c: 12 },
+  { year: 2005, a: 60, b: 42, c: 22 },
+  { year: 2010, a: 74, b: 58, c: 38 },
+  { year: 2015, a: 83, b: 71, c: 55 },
+  { year: 2020, a: 90, b: 84, c: 72 },
+];
+
+const PROMPTS: Record<number, { taskType: string; minWords: number; prompt: string; aiContext?: string }> = {
   4: {
     taskType: 'IELTS Academic Writing Task 1',
     minWords: 150,
     prompt:
-      "The chart shows the percentage of households in three countries (Country A, Country B, and Country C) that owned a computer between 2000 and 2020. Summarize the information by selecting and reporting the main features, and make comparisons where relevant. Write at least 150 words.",
+      "The chart below shows the percentage of households in three countries (Country A, Country B, and Country C) that owned a computer between 2000 and 2020. Summarize the information by selecting and reporting the main features, and make comparisons where relevant. Write at least 150 words.",
+    aiContext:
+      "Chart Data (% of households owning a computer): 2000 (Country A: 45%, Country B: 30%, Country C: 12%); 2005 (A: 60%, B: 42%, C: 22%); 2010 (A: 74%, B: 58%, C: 38%); 2015 (A: 83%, B: 71%, C: 55%); 2020 (A: 90%, B: 84%, C: 72%).",
   },
   5: {
     taskType: 'IELTS Writing Task 2 (Essay)',
@@ -29,6 +39,134 @@ const PROMPTS: Record<number, { taskType: string; minWords: number; prompt: stri
     prompt:
       "Some people believe that online education is more effective than traditional classroom learning, while others argue that face-to-face interaction with teachers is essential. Discuss both views and give your own opinion. Write at least 250 words.",
   },
+};
+
+const Task1Chart: React.FC = () => {
+  const maxVal = 100;
+  const chartHeight = 200;
+  const chartWidth = 560;
+  const padLeft = 42;
+  const padRight = 20;
+  const padTop = 20;
+  const padBottom = 34;
+  const plotW = chartWidth - padLeft - padRight;
+  const plotH = chartHeight - padTop - padBottom;
+
+  const groupWidth = plotW / TASK1_CHART_DATA.length;
+  const barWidth = 18;
+  const barGap = 5;
+
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <h4 className="text-xs sm:text-sm font-bold text-slate-800">
+          Households Owning a Computer (%), 2000–2020
+        </h4>
+        <div className="flex items-center gap-4 text-[11px] font-semibold text-slate-600">
+          <span className="flex items-center gap-1.5">
+            <span className="w-3 h-3 rounded bg-indigo-600 inline-block" /> Country A
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="w-3 h-3 rounded bg-emerald-500 inline-block" /> Country B
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="w-3 h-3 rounded bg-amber-500 inline-block" /> Country C
+          </span>
+        </div>
+      </div>
+
+      <div className="w-full overflow-x-auto">
+        <svg
+          viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+          className="w-full min-w-[460px] h-auto"
+          role="img"
+          aria-label="Bar chart of computer ownership percentage in Country A, Country B, and Country C from 2000 to 2020"
+        >
+          {/* Horizontal grid lines & Y-axis labels */}
+          {[0, 20, 40, 60, 80, 100].map((tick) => {
+            const y = padTop + plotH - (tick / maxVal) * plotH;
+            return (
+              <g key={tick}>
+                <line
+                  x1={padLeft}
+                  y1={y}
+                  x2={chartWidth - padRight}
+                  y2={y}
+                  stroke="#e2e8f0"
+                  strokeDasharray={tick === 0 ? undefined : '3 3'}
+                />
+                <text
+                  x={padLeft - 8}
+                  y={y + 4}
+                  textAnchor="end"
+                  fontSize="10"
+                  fill="#64748b"
+                  fontWeight="600"
+                >
+                  {tick}%
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Grouped bars */}
+          {TASK1_CHART_DATA.map((d, idx) => {
+            const groupCenter = padLeft + idx * groupWidth + groupWidth / 2;
+            const totalBarsW = barWidth * 3 + barGap * 2;
+            const startX = groupCenter - totalBarsW / 2;
+
+            const bars = [
+              { val: d.a, color: '#4f46e5', label: 'A' },
+              { val: d.b, color: '#10b981', label: 'B' },
+              { val: d.c, color: '#f59e0b', label: 'C' },
+            ];
+
+            return (
+              <g key={d.year}>
+                {bars.map((b, bIdx) => {
+                  const h = (b.val / maxVal) * plotH;
+                  const x = startX + bIdx * (barWidth + barGap);
+                  const y = padTop + plotH - h;
+                  return (
+                    <g key={b.label}>
+                      <rect
+                        x={x}
+                        y={y}
+                        width={barWidth}
+                        height={h}
+                        rx={3}
+                        fill={b.color}
+                      />
+                      <text
+                        x={x + barWidth / 2}
+                        y={y - 4}
+                        textAnchor="middle"
+                        fontSize="9"
+                        fill="#334155"
+                        fontWeight="700"
+                      >
+                        {b.val}
+                      </text>
+                    </g>
+                  );
+                })}
+                <text
+                  x={groupCenter}
+                  y={chartHeight - 10}
+                  textAnchor="middle"
+                  fontSize="11"
+                  fill="#1e293b"
+                  fontWeight="700"
+                >
+                  {d.year}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+    </div>
+  );
 };
 
 export const WritingEssayNote: React.FC<WritingEssayNoteProps> = ({ moduleId }) => {
@@ -124,7 +262,7 @@ export const WritingEssayNote: React.FC<WritingEssayNoteProps> = ({ moduleId }) 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           essay,
-          prompt: config.prompt,
+          prompt: config.aiContext ? `${config.prompt}\n\n${config.aiContext}` : config.prompt,
           taskType: config.taskType,
         }),
       });
@@ -174,6 +312,9 @@ export const WritingEssayNote: React.FC<WritingEssayNoteProps> = ({ moduleId }) 
           {config.prompt}
         </p>
       </div>
+
+      {/* Visual Chart for Writing Task 1 (Module 4) */}
+      {moduleId === 4 && <Task1Chart />}
 
       {/* Essay Textarea */}
       <div>
