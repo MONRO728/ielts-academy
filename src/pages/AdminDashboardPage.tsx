@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { modulesData } from '../data/courseData';
 import { useAuth } from '../context/AuthContext';
 import { certificateService } from '../services/certificateService';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { Certificate } from '../types';
 import { 
   ShieldAlert, 
@@ -15,8 +16,25 @@ import {
   CheckCircle2,
   XCircle,
   Clock,
-  RefreshCw
+  RefreshCw,
+  Search,
+  BarChart3
 } from 'lucide-react';
+
+interface StudentProgressSummary {
+  id: string;
+  fullName: string;
+  email: string;
+  role: 'student' | 'admin';
+  registeredAt: string;
+  completedLessonsCount: number;
+  completedModules: number[];
+  unlockedModules: number[];
+  currentModuleId: number;
+  coursePercentage: number;
+  moduleScores: Record<number, number>;
+  certificateStatus?: 'pending' | 'approved' | 'rejected';
+}
 
 interface AdminDashboardPageProps {
   onNavigate: (page: string, params?: any) => void;
@@ -24,13 +42,17 @@ interface AdminDashboardPageProps {
 
 export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNavigate }) => {
   const { currentUser } = useAuth();
-  const [activeTab, setActiveTab] = useState<'overview' | 'certificates' | 'content'>('certificates');
+  const [activeTab, setActiveTab] = useState<'students' | 'certificates' | 'overview' | 'content'>('students');
   const [selectedModuleId, setSelectedModuleId] = useState<number>(1);
   const [saveNotice, setSaveNotice] = useState(false);
 
   const [certRequests, setCertRequests] = useState<Certificate[]>([]);
   const [loadingCerts, setLoadingCerts] = useState(false);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
+
+  const [students, setStudents] = useState<StudentProgressSummary[]>([]);
+  const [loadingStudents, setLoadingStudents] = useState(false);
+  const [studentSearch, setStudentSearch] = useState('');
 
   const loadCertRequests = useCallback(async () => {
     setLoadingCerts(true);
@@ -39,11 +61,146 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
     setLoadingCerts(false);
   }, []);
 
+  const loadStudentsProgress = useCallback(async () => {
+    setLoadingStudents(true);
+    try {
+      if (isSupabaseConfigured) {
+        const [profilesRes, lessonsRes, modulesRes, attemptsRes, certsRes] = await Promise.all([
+          supabase.from('profiles').select('id, full_name, email, role, created_at').order('created_at', { ascending: false }),
+          supabase.from('lesson_progress').select('user_id, lesson_id'),
+          supabase.from('module_progress').select('user_id, module_id, is_unlocked, is_completed'),
+          supabase.from('test_attempts').select('user_id, module_id, percentage, passed'),
+          supabase.from('certificates').select('user_id, status'),
+        ]);
+
+        const profiles = profilesRes.data || [];
+        const lessons = lessonsRes.data || [];
+        const mods = modulesRes.data || [];
+        const attempts = attemptsRes.data || [];
+        const certs = certsRes.data || [];
+
+        const summaries: StudentProgressSummary[] = profiles.map((p: any) => {
+          const userLessons = new Set(
+            lessons.filter((l: any) => l.user_id === p.id).map((l: any) => Number(l.lesson_id))
+          );
+          const completedSet = new Set<number>();
+          const unlockedSet = new Set<number>([1]);
+          const moduleScores: Record<number, number> = {};
+
+          for (const m of mods.filter((x: any) => x.user_id === p.id)) {
+            const mid = Number(m.module_id);
+            if (m.is_unlocked) unlockedSet.add(mid);
+            if (m.is_completed) {
+              completedSet.add(mid);
+              unlockedSet.add(mid);
+              if (mid + 1 <= 7) unlockedSet.add(mid + 1);
+            }
+          }
+
+          for (const a of attempts.filter((x: any) => x.user_id === p.id)) {
+            const mid = Number(a.module_id);
+            moduleScores[mid] = Math.max(moduleScores[mid] || 0, Number(a.percentage || 0));
+            if (a.passed) {
+              completedSet.add(mid);
+              unlockedSet.add(mid);
+              if (mid + 1 <= 7) unlockedSet.add(mid + 1);
+            }
+          }
+
+          const completedModules = Array.from(completedSet).sort((a, b) => a - b);
+          const unlockedModules = Array.from(unlockedSet).sort((a, b) => a - b);
+
+          let currentModuleId = 1;
+          for (const md of modulesData) {
+            if (unlockedModules.includes(md.id) && !completedModules.includes(md.id)) {
+              currentModuleId = md.id;
+              break;
+            }
+            if (completedModules.length >= 7) {
+              currentModuleId = 7;
+            }
+          }
+
+          const coursePercentage = Math.min(
+            100,
+            Math.round((userLessons.size / 21) * 60 + (completedModules.length / 7) * 40)
+          );
+
+          const certRow = certs.find((c: any) => c.user_id === p.id);
+
+          return {
+            id: p.id,
+            fullName: p.full_name || p.email?.split('@')[0] || 'Talaba',
+            email: p.email || '',
+            role: p.role || 'student',
+            registeredAt: p.created_at
+              ? new Date(p.created_at).toLocaleDateString('uz-UZ')
+              : '',
+            completedLessonsCount: userLessons.size,
+            completedModules,
+            unlockedModules,
+            currentModuleId,
+            coursePercentage,
+            moduleScores,
+            certificateStatus: certRow?.status,
+          };
+        });
+
+        setStudents(summaries);
+      } else {
+        const localUsers = JSON.parse(localStorage.getItem('ielts_platform_users') || '[]');
+        const summaries: StudentProgressSummary[] = localUsers.map((u: any) => {
+          const prog = JSON.parse(localStorage.getItem(`ielts_progress_${u.id}`) || '{}');
+          const completedModules: number[] = prog.completedModules || [];
+          const unlockedModules: number[] = prog.unlockedModules || [1];
+          const completedLessonsCount = (prog.completedLessons || []).length;
+          const moduleScores: Record<number, number> = {};
+          Object.entries(prog.testScores || {}).forEach(([k, v]: any) => {
+            moduleScores[Number(k)] = v.percentage || 0;
+          });
+          const currentModuleId =
+            modulesData.find(m => unlockedModules.includes(m.id) && !completedModules.includes(m.id))?.id || 7;
+          const coursePercentage = Math.min(
+            100,
+            Math.round((completedLessonsCount / 21) * 60 + (completedModules.length / 7) * 40)
+          );
+
+          return {
+            id: u.id,
+            fullName: u.fullName || u.email,
+            email: u.email,
+            role: u.role || 'student',
+            registeredAt: u.registeredAt ? new Date(u.registeredAt).toLocaleDateString('uz-UZ') : '',
+            completedLessonsCount,
+            completedModules,
+            unlockedModules,
+            currentModuleId,
+            coursePercentage,
+            moduleScores,
+            certificateStatus: prog.certificateStatus,
+          };
+        });
+        setStudents(summaries);
+      }
+    } catch (err) {
+      console.error('Failed to load students progress:', err);
+    } finally {
+      setLoadingStudents(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (currentUser?.role === 'admin') {
       loadCertRequests();
+      loadStudentsProgress();
     }
-  }, [currentUser?.role, loadCertRequests]);
+  }, [currentUser?.role, loadCertRequests, loadStudentsProgress]);
+
+  const filteredStudents = students.filter(s => {
+    const q = studentSearch.trim().toLowerCase();
+    if (!q) return true;
+    return s.fullName.toLowerCase().includes(q) || s.email.toLowerCase().includes(q);
+  });
 
   const handleApprove = async (certificateId: string) => {
     if (!currentUser) return;
@@ -122,6 +279,20 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
       {/* Tabs */}
       <div className="flex flex-wrap border-b border-slate-200 gap-4">
         <button
+          onClick={() => setActiveTab('students')}
+          className={`pb-3 text-sm font-bold flex items-center gap-2 border-b-2 transition-all ${
+            activeTab === 'students'
+              ? 'border-primary-600 text-primary-600'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          Barcha Foydalanuvchilar
+          <span className="px-2 py-0.5 text-[11px] rounded-full bg-slate-100 text-slate-700 font-bold">
+            {students.length}
+          </span>
+        </button>
+        <button
           onClick={() => setActiveTab('certificates')}
           className={`pb-3 text-sm font-bold flex items-center gap-2 border-b-2 transition-all ${
             activeTab === 'certificates'
@@ -145,7 +316,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
               : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
-          <Users className="w-4 h-4" /> Kurs Statistikasi
+          <BarChart3 className="w-4 h-4" /> Kurs Statistikasi
         </button>
         <button
           onClick={() => setActiveTab('content')}
@@ -158,6 +329,142 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
           <BookOpen className="w-4 h-4" /> Darslar va Savollarni Tahrirlash
         </button>
       </div>
+
+      {activeTab === 'students' && (
+        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h3 className="font-bold text-slate-900 text-lg">Ro'yxatdan O'tgan Barcha Foydalanuvchilar</h3>
+              <p className="text-xs text-slate-500">
+                Har bir foydalanuvchining qaysi modulda to'xtagani, tugatgan darslari va test natijalari.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={studentSearch}
+                  onChange={(e) => setStudentSearch(e.target.value)}
+                  placeholder="Ism yoki email..."
+                  className="pl-8 pr-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-primary-500/20"
+                />
+              </div>
+              <button
+                onClick={loadStudentsProgress}
+                className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> Yangilash
+              </button>
+            </div>
+          </div>
+
+          {loadingStudents ? (
+            <div className="py-10 text-center text-xs text-slate-500">Foydalanuvchilar yuklanmoqda...</div>
+          ) : filteredStudents.length === 0 ? (
+            <div className="py-12 text-center text-sm text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+              Foydalanuvchilar topilmadi.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {filteredStudents.map((st) => {
+                const currentModObj = modulesData.find(m => m.id === st.currentModuleId);
+                const finishedAll = st.completedModules.length >= 7;
+
+                return (
+                  <div
+                    key={st.id}
+                    className="p-5 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-3"
+                  >
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-slate-900 text-sm">{st.fullName}</span>
+                          <span className="text-xs text-slate-500">{st.email}</span>
+                          {st.role === 'admin' && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 uppercase">
+                              Admin
+                            </span>
+                          )}
+                          {st.certificateStatus === 'approved' && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">
+                              <Award className="w-3 h-3" /> Sertifikat berilgan
+                            </span>
+                          )}
+                          {st.certificateStatus === 'pending' && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                              <Clock className="w-3 h-3" /> Sertifikat kutilmoqda
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-slate-600 flex flex-wrap gap-x-4 gap-y-1">
+                          <span>Ro'yxatdan o'tgan: <strong>{st.registeredAt || '-'}</strong></span>
+                          <span>Darslar: <strong>{st.completedLessonsCount} / 21</strong></span>
+                          <span>Modullar: <strong>{st.completedModules.length} / 7</strong></span>
+                          <span>
+                            To'xtagan joyi:{' '}
+                            <strong className={finishedAll ? 'text-emerald-700' : 'text-primary-700'}>
+                              {finishedAll
+                                ? "Barcha 7 modul tugatilgan"
+                                : `Modul ${st.currentModuleId} (${currentModObj?.title.split('—')[1]?.trim() || ''})`}
+                            </strong>
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="w-full md:w-44 shrink-0">
+                        <div className="flex justify-between text-[11px] font-bold text-slate-700 mb-1">
+                          <span>Umumiy progress</span>
+                          <span>{st.coursePercentage}%</span>
+                        </div>
+                        <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${finishedAll ? 'bg-emerald-500' : 'bg-primary-600'}`}
+                            style={{ width: `${st.coursePercentage}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 7 Modules Breakdown Pills */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 pt-2 border-t border-slate-200/70">
+                      {modulesData.map((m) => {
+                        const isDone = st.completedModules.includes(m.id);
+                        const isOpen = st.unlockedModules.includes(m.id);
+                        const score = st.moduleScores[m.id];
+
+                        return (
+                          <div
+                            key={m.id}
+                            className={`px-2.5 py-1.5 rounded-xl border text-[11px] flex items-center justify-between ${
+                              isDone
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-800 font-bold'
+                                : isOpen
+                                  ? 'bg-primary-50 border-primary-200 text-primary-800 font-semibold'
+                                  : 'bg-white border-slate-200 text-slate-400'
+                            }`}
+                          >
+                            <span>M{m.id}</span>
+                            <span>
+                              {isDone
+                                ? score
+                                  ? `${score}%`
+                                  : '✓'
+                                : isOpen
+                                  ? 'Ochiq'
+                                  : '🔒'}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {activeTab === 'certificates' && (
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5">
